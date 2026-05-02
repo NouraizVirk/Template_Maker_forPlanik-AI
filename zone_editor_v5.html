@@ -1,0 +1,2242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Zone Editor — template_postprocess.py generator</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14px;
+    background: #f0f0f0;
+    color: #1a1a1a;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── top bar ── */
+  #topbar {
+    background: #1a1a2e;
+    color: #fff;
+    padding: 10px 18px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  #topbar h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
+  #topbar span { font-size: 12px; opacity: 0.55; }
+
+  /* ── main layout ── */
+  #main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── sidebar ── */
+  #sidebar {
+    width: 270px;
+    flex-shrink: 0;
+    background: #fff;
+    border-right: 1px solid #ddd;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    min-width: 200px;
+    max-width: 600px;
+    position: relative;
+  }
+
+  /* resizer bar */
+  #sb-resizer {
+    width: 6px;
+    cursor: col-resize;
+    background: #eee;
+    border-right: 1px solid #ddd;
+    transition: background 0.2s;
+    z-index: 10;
+  }
+  #sb-resizer:hover { background: #4a7fd4; }
+  #sb-resizer.active { background: #1a1a2e; }
+
+  .sb-section {
+    padding: 14px 16px;
+    border-bottom: 1px solid #eee;
+  }
+  .sb-section h2 {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #888;
+    margin-bottom: 10px;
+  }
+
+  /* upload */
+  #upload-area {
+    border: 2px dashed #ccc;
+    border-radius: 8px;
+    padding: 16px;
+    text-align: center;
+    cursor: pointer;
+    color: #888;
+    font-size: 13px;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  #upload-area:hover { border-color: #4a7fd4; background: #f0f6ff; color: #4a7fd4; }
+  #upload-area.has-img { border-color: #4caf50; background: #f0fff4; color: #2e7d32; }
+  #img-name { font-size: 11px; margin-top: 6px; color: #666; word-break: break-all; }
+
+  /* boundary id */
+  #boundary-row { display: flex; flex-direction: column; gap: 6px; }
+  #boundary-row label { font-size: 12px; color: #555; }
+  #boundary-id {
+    width: 100%;
+    padding: 6px 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 13px;
+    font-family: monospace;
+  }
+  #boundary-id:focus { outline: none; border-color: #4a7fd4; box-shadow: 0 0 0 2px #d0e4ff; }
+
+  /* zone tools */
+  .zone-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 12px;
+    border: 1.5px solid #ddd;
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+    font-size: 13px;
+    margin-bottom: 6px;
+    text-align: left;
+    transition: all 0.15s;
+    position: relative;
+  }
+  .zone-btn:last-child { margin-bottom: 0; }
+  .zone-btn .swatch {
+    width: 14px; height: 14px;
+    border-radius: 3px;
+    flex-shrink: 0;
+    border: 1.5px solid rgba(0,0,0,0.15);
+  }
+  .zone-btn .zname { flex: 1; font-weight: 500; }
+  .zone-btn .zcount {
+    font-size: 11px;
+    background: #eee;
+    border-radius: 10px;
+    padding: 1px 6px;
+    color: #666;
+  }
+  .zone-btn:hover { border-color: #bbb; background: #fafafa; }
+  .zone-btn.active { border-width: 2px; }
+
+  .zone-btn[data-zone="boundary"].active     { border-color: #1a8a3a; background: #edfff3; }
+  .zone-btn[data-zone="garage"].active        { border-color: #1a6faf; background: #e8f3fd; }
+  .zone-btn[data-zone="front_setback"].active { border-color: #b07200; background: #fff7e0; }
+  .zone-btn[data-zone="rear_setback"].active  { border-color: #c0392b; background: #fdf0f0; }
+  .zone-btn[data-zone="side_setback"].active  { border-color: #6a3db8; background: #f3eeff; }
+
+  /* drawn rects list */
+  #rects-list { display: flex; flex-direction: column; gap: 5px; }
+  .rect-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-family: monospace;
+    border: 1px solid #eee;
+    background: #fafafa;
+  }
+  .rect-item .ri-swatch {
+    width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0;
+  }
+  .rect-item .ri-coords { flex: 1; color: #444; }
+  .rect-item .ri-del {
+    cursor: pointer;
+    color: #666;
+    font-size: 15px;
+    line-height: 1;
+    border: none;
+    background: none;
+    padding: 0 2px;
+  }
+  .rect-item .ri-del:hover { color: #e53935; }
+  .ri-zone-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+
+  /* action buttons */
+  #btn-clear-all {
+    width: 100%;
+    padding: 7px;
+    border: 1px solid #ddd;
+    border-radius: 7px;
+    background: #fff;
+    cursor: pointer;
+    font-size: 13px;
+    color: #c0392b;
+    transition: background 0.15s;
+    margin-bottom: 8px;
+  }
+  #btn-clear-all:hover { background: #fdf0f0; }
+
+  #btn-generate {
+    width: 100%;
+    padding: 10px;
+    border: none;
+    border-radius: 8px;
+    background: #1a1a2e;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    letter-spacing: 0.02em;
+    transition: background 0.15s;
+  }
+  #btn-generate:hover { background: #2d2d50; }
+
+  /* snap info */
+  #snap-hint {
+    font-size: 11px;
+    color: #888;
+    margin-top: 8px;
+    padding: 6px 8px;
+    background: #f7f7f7;
+    border-radius: 6px;
+    border: 1px solid #eee;
+    line-height: 1.5;
+  }
+  #snap-hint b { color: #444; }
+
+  /* overlap warning flash */
+  #overlap-warn {
+    display: none;
+    margin-top: 8px;
+    font-size: 12px;
+    color: #c0392b;
+    background: #fdf0f0;
+    border: 1px solid #f5c6c6;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-weight: 500;
+  }
+  #overlap-warn.show { display: block; }
+
+  /* ── canvas area ── */
+  #canvas-area {
+    flex: 1;
+    overflow: auto;
+    background: #e0e0e0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 20px;
+  }
+
+  #canvas-wrap {
+    position: relative;
+    display: inline-block;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.25);
+    cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M11 0h2v11h11v2H13v11h-2V13H0v-2h11V0z" fill="black"/></svg>') 12 12, crosshair;
+    background: #fff;
+    user-select: none;
+  }
+
+  #bg-canvas { display: block; }
+  #draw-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    display: block;
+    pointer-events: none;
+  }
+  #interact-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    display: block;
+    cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M11 0h2v11h11v2H13v11h-2V13H0v-2h11V0z" fill="black"/></svg>') 12 12, crosshair;
+  }
+
+  /* ── output modal ── */
+  #modal-bg {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.55);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+  }
+  #modal-bg.open { display: flex; }
+  #modal {
+    background: #1e1e2e;
+    color: #cdd6f4;
+    border-radius: 12px;
+    width: min(720px, 94vw);
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+  }
+  #modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    border-bottom: 1px solid #313145;
+  }
+  #modal-header h2 { font-size: 14px; font-weight: 600; color: #cdd6f4; }
+  #modal-close {
+    background: none; border: none; color: #ccc;
+    font-size: 22px; cursor: pointer; line-height: 1; padding: 0;
+  }
+  #modal-close:hover { color: #fff; }
+  #code-out {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 18px;
+    font-family: "Fira Code", "Cascadia Code", "Consolas", monospace;
+    font-size: 13px;
+    line-height: 1.7;
+    white-space: pre;
+    color: #cdd6f4;
+    background: #1e1e2e;
+  }
+  /* syntax colouring */
+  .ck { color: #89b4fa; }
+  .cs { color: #a6e3a1; }
+  .cn { color: #fab387; }
+  .cc { color: #6c7086; font-style: italic; }
+
+  #modal-footer {
+    padding: 12px 18px;
+    border-top: 1px solid #313145;
+    display: flex;
+    gap: 10px;
+  }
+  #btn-copy {
+    padding: 8px 20px;
+    background: #4a7fd4;
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  #btn-copy:hover { background: #3567c0; }
+  #btn-copy.copied { background: #4caf50; }
+  #btn-modal-close2 {
+    padding: 8px 16px;
+    background: transparent;
+    border: 1px solid #444;
+    color: #aaa;
+    border-radius: 7px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  #btn-modal-close2:hover { border-color: #888; color: #fff; }
+
+  /* ── status bar ── */
+  #statusbar {
+    background: #1a1a2e;
+    color: #aaa;
+    font-size: 12px;
+    padding: 4px 16px;
+    display: flex;
+    gap: 24px;
+    flex-shrink: 0;
+  }
+  #statusbar span b { color: #fff; }
+
+  /* ── empty state ── */
+  #empty-msg {
+    color: #aaa;
+    font-size: 13px;
+    padding: 6px 0;
+    font-style: italic;
+  }
+
+  /* zoom controls */
+  #zoom-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .zoom-btn {
+    width: 28px; height: 28px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: #fff;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .zoom-btn:hover { background: #f0f0f0; }
+  #zoom-label { font-size: 12px; color: #666; min-width: 40px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <h1>Zone Editor</h1>
+  <span>draw zones on a boundary PNG → generate template_postprocess.py code</span>
+</div>
+
+<div id="main">
+
+  <!-- ── sidebar ── -->
+  <div id="sidebar">
+
+    <div class="sb-section">
+      <h2>1 · PKL / JSON Dataset <span style="font-size:10px;font-weight:400;color:#aaa">(load first)</span></h2>
+      <div id="pkl-upload-area" onclick="document.getElementById('pkl-in').click()" style="border:2px dashed #ccc;border-radius:8px;padding:12px 16px;text-align:center;cursor:pointer;color:#888;font-size:13px;transition:border-color 0.2s,background 0.2s;line-height:1.5;">
+        📂 click to load boundary data<br><span style="font-size:11px;opacity:0.8">.pkl <b>or</b> boundaries.json</span>
+      </div>
+      <input type="file" id="pkl-in" accept=".pkl,.json" style="display:none">
+      <div style="font-size:10px;color:#aaa;margin-top:5px;line-height:1.5;padding:0 2px;">
+        💡 <b>PKL not loading?</b> Run <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:10px;">python convert_pkl.py</code> to get <code style="background:#f0f0f0;padding:1px 4px;border-radius:3px;font-size:10px;">boundaries.json</code>
+      </div>
+      <!-- PKL load status -->
+      <div id="pkl-load-status" style="display:none;margin-top:8px;border-radius:8px;overflow:hidden;border:1px solid #ddd;">
+        <div id="pkl-load-header" style="padding:7px 10px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:7px;background:#f7f7f7;">
+          <span id="pkl-load-icon">—</span>
+          <span id="pkl-load-text">—</span>
+        </div>
+        <div id="pkl-load-body" style="display:none;padding:7px 10px;background:#fafafa;border-top:1px solid #eee;font-size:11px;color:#555;line-height:1.6;">
+          <div id="pkl-struct-info"></div>
+          <div id="pkl-match-row" style="display:none;margin-top:5px;padding:5px 7px;border-radius:5px;font-weight:600;font-size:11px;"></div>
+        </div>
+      </div>
+      <div id="pkl-status" style="font-size:11px;margin-top:6px;color:#666;line-height:1.5;display:none;"></div>
+    </div>
+
+    <div class="sb-section">
+      <h2>2 · Image</h2>
+      <div id="upload-area" onclick="document.getElementById('file-in').click()">
+        click to upload boundary PNG
+      </div>
+      <div id="img-name"></div>
+      <input type="file" id="file-in" accept="image/*" style="display:none">
+
+      <!-- coordinate match status panel -->
+      <div id="coord-status-panel" style="display:none;margin-top:10px;border-radius:8px;overflow:hidden;border:1px solid #ddd;">
+        <div id="coord-status-header" style="padding:7px 10px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:7px;">
+          <span id="coord-status-icon">—</span>
+          <span id="coord-status-text">—</span>
+        </div>
+        <div id="coord-values-wrap" style="display:none;padding:7px 10px;background:#fafafa;border-top:1px solid #eee;">
+          <div style="font-size:10px;color:#888;margin-bottom:4px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;">Inner boundary coordinates</div>
+          <div id="coord-values" style="font-size:10px;font-family:monospace;color:#444;line-height:1.7;max-height:80px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sb-section">
+      <h2>3 · Boundary ID <span style="font-size:10px;font-weight:400;color:#aaa">(auto-set from image name)</span></h2>
+      <div id="boundary-row">
+        <label>boundary name (used in Python output)</label>
+        <input type="text" id="boundary-id" placeholder='e.g. 850' value="850">
+      </div>
+    </div>
+
+    <div class="sb-section">
+      <h2>4 · Zoom</h2>
+      <div id="zoom-row">
+        <button class="zoom-btn" onclick="zoom(-1)">−</button>
+        <div id="zoom-label">100%</div>
+        <button class="zoom-btn" onclick="zoom(1)">+</button>
+        <button class="zoom-btn" title="fit to screen" onclick="zoomFit()" style="width:auto;padding:0 8px;font-size:12px">fit</button>
+      </div>
+    </div>
+
+    <div class="sb-section">
+      <h2>5 · Select zone type, then drag on image</h2>
+      <button class="zone-btn" data-zone="boundary" onclick="selectZone(this)">
+        <span class="swatch" style="background:transparent;border:2px dashed #1a8a3a"></span>
+        <span class="zname">Boundary (Plot)</span>
+        <span class="zcount" id="cnt-boundary">0</span>
+      </button>
+      <button id="btn-fit-boundary" onclick="fitBoundaryToImage()" style="width:100%;font-size:11px;padding:4px;margin-bottom:10px;border-radius:6px;border:1px solid #ddd;cursor:pointer;display:none;">✨ Auto-fit Boundary to Walls</button>
+      <button class="zone-btn active" data-zone="garage" onclick="selectZone(this)">
+        <span class="swatch" style="background:#b5d4f4;border-color:#1a6faf"></span>
+        <span class="zname">Garage</span>
+        <span class="zcount" id="cnt-garage">0</span>
+      </button>
+      <button class="zone-btn" data-zone="front_setback" onclick="selectZone(this)">
+        <span class="swatch" style="background:#fac775;border-color:#b07200"></span>
+        <span class="zname">Front Setback</span>
+        <span class="zcount" id="cnt-front_setback">0</span>
+      </button>
+      <button class="zone-btn" data-zone="rear_setback" onclick="selectZone(this)">
+        <span class="swatch" style="background:#f7c1c1;border-color:#c0392b"></span>
+        <span class="zname">Rear Setback</span>
+        <span class="zcount" id="cnt-rear_setback">0</span>
+      </button>
+      <button class="zone-btn" data-zone="side_setback" onclick="selectZone(this)">
+        <span class="swatch" style="background:#d9c9f7;border-color:#6a3db8"></span>
+        <span class="zname">Side Setback</span>
+        <span class="zcount" id="cnt-side_setback">0</span>
+      </button>
+      <div id="snap-hint">
+        <b>Snap ON</b> — edges snap to image walls &amp; existing zone edges.
+        Overlapping zones are rejected.
+      </div>
+      <div id="overlap-warn">⚠ Overlaps an existing zone — not added.</div>
+    </div>
+
+    <div class="sb-section" style="flex:1">
+      <h2>Drawn zones</h2>
+      <div id="rects-list">
+        <div id="empty-msg">no zones drawn yet</div>
+      </div>
+    </div>
+
+    <div class="sb-section">
+      <button id="btn-crop-all" onclick="cropAllZones()" style="width:100%;padding:7px;border:1px solid #aaa;border-radius:7px;background:#f0f6ff;cursor:pointer;font-size:13px;color:#1a6faf;font-weight:600;margin-bottom:8px;">✂ Crop All Zones</button>
+      <button id="btn-clear-all" onclick="clearAll()">clear all zones</button>
+      <button id="btn-generate" onclick="generateCode()">⚡ generate code</button>
+    </div>
+
+  </div>
+
+  <div id="sb-resizer"></div>
+
+  <!-- ── canvas area ── -->
+  <div id="canvas-area">
+    <div id="canvas-wrap">
+      <canvas id="bg-canvas"></canvas>
+      <canvas id="draw-canvas"></canvas>
+      <canvas id="interact-canvas"></canvas>
+    </div>
+  </div>
+
+</div>
+
+<div id="statusbar">
+  <span>zone: <b id="st-zone">garage</b></span>
+  <span>cursor: <b id="st-pos">—</b></span>
+  <span>snapped: <b id="st-snap">—</b></span>
+  <span>image: <b id="st-size">no image</b></span>
+  <span>zones drawn: <b id="st-count">0</b></span>
+</div>
+
+<!-- ── output modal ── -->
+<div id="modal-bg">
+  <div id="modal">
+    <div id="modal-header">
+      <h2>Generated Python — paste into _template_for() in template_postprocess.py</h2>
+      <button id="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div id="code-out"></div>
+    <div id="modal-footer">
+      <button id="btn-copy" onclick="copyCode()">copy to clipboard</button>
+      <button id="btn-modal-close2" onclick="closeModal()">close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── zone metadata ──────────────────────────────────────────────────────────
+const ZONE_META = {
+  boundary:       { label: 'boundary',       fill: 'rgba(0,0,0,0)', stroke: '#1a8a3a', text: '#0d5c26', badge_bg: '#d4f7e0', badge_fg: '#1a8a3a' },
+  garage:         { label: 'garage',         fill: 'rgba(181,212,244,0.45)', stroke: '#1a6faf', text: '#0d4b82', badge_bg: '#dbeeff', badge_fg: '#1a6faf' },
+  front_setback:  { label: 'front_setback',  fill: 'rgba(250,199,117,0.45)', stroke: '#b07200', text: '#7a4e00', badge_bg: '#fff3cc', badge_fg: '#b07200' },
+  rear_setback:   { label: 'rear_setback',   fill: 'rgba(247,193,193,0.45)', stroke: '#c0392b', text: '#8b2020', badge_bg: '#ffe5e5', badge_fg: '#c0392b' },
+  side_setback:   { label: 'side_setback',   fill: 'rgba(217,201,247,0.45)', stroke: '#6a3db8', text: '#4a2390', badge_bg: '#efe8ff', badge_fg: '#6a3db8' },
+};
+
+// ── state ──────────────────────────────────────────────────────────────────
+let rects = [];           // {zone, x0,y0,x1,y1} in IMAGE pixel coords
+let boundaryPoly = null;  // [{x,y},...] polygon from PKL — if set, drawn instead of rect
+let pklData = null;       // raw parsed PKL array
+let pklIndex = new Map(); // Map<string_id, [{x,y},...] boundary poly>
+let activeZone = 'garage';
+let imgW = 256, imgH = 256;
+let zoomLevel = 1;
+let imgLoaded = false;
+let imgContentBBox = null; // {x0, y0, x1, y1}
+let dragging = false;
+let dragStart = {x:0, y:0};   // IMAGE coords
+let dragCur   = {x:0, y:0};   // IMAGE coords (snapped)
+
+// Resize/Move state
+let editTarget = null;        // {rectIdx, handleType} - handleType: 'n','s','e','w','nw','ne','sw','se','move'
+let hoverTarget = null;       // same as editTarget
+
+const SNAP_SCREEN_PX = 10;    // snap threshold in screen pixels
+const HANDLE_SIZE_PX = 8;     // visual handle size
+
+const bgCvs   = document.getElementById('bg-canvas');
+const drawCvs = document.getElementById('draw-canvas');
+const iCvs    = document.getElementById('interact-canvas');
+const bgCtx   = bgCvs.getContext('2d');
+const drawCtx = drawCvs.getContext('2d');
+const iCtx    = iCvs.getContext('2d');
+const wrap    = document.getElementById('canvas-wrap');
+
+let loadedImage = null;
+
+// ── canvas setup ───────────────────────────────────────────────────────────
+function resizeCanvases(w, h) {
+  [bgCvs, drawCvs, iCvs].forEach(c => { c.width = w; c.height = h; });
+  wrap.style.width  = w + 'px';
+  wrap.style.height = h + 'px';
+}
+
+function applyZoom() {
+  const w = Math.round(imgW * zoomLevel);
+  const h = Math.round(imgH * zoomLevel);
+  resizeCanvases(w, h);
+  drawBg();
+  drawRects();
+  document.getElementById('zoom-label').textContent = Math.round(zoomLevel*100) + '%';
+}
+
+function zoom(dir) {
+  const steps = [0.25,0.33,0.5,0.67,0.75,1,1.25,1.5,2,2.5,3,4];
+  let i = steps.findIndex(s => Math.abs(s - zoomLevel) < 0.01);
+  if (i === -1) i = steps.findIndex(s => s > zoomLevel) - 1;
+  i = Math.max(0, Math.min(steps.length-1, i + dir));
+  zoomLevel = steps[i];
+  applyZoom();
+}
+
+function zoomFit() {
+  const area = document.getElementById('canvas-area');
+  const aw = area.clientWidth  - 40;
+  const ah = area.clientHeight - 40;
+  zoomLevel = Math.min(aw/imgW, ah/imgH, 4);
+  applyZoom();
+}
+
+// ── snapping ───────────────────────────────────────────────────────────────
+function getSnapLines() {
+  // collect all edge coordinates from image bounds + content bounds + existing rects + boundary poly
+  const xs = new Set([0, imgW]);
+  const ys = new Set([0, imgH]);
+  
+  if (imgContentBBox) {
+    xs.add(imgContentBBox.x0); xs.add(imgContentBBox.x1);
+    ys.add(imgContentBBox.y0); ys.add(imgContentBBox.y1);
+  }
+
+  // Add boundary polygon vertices for snapping
+  if (boundaryPoly && boundaryPoly.length > 2) {
+    boundaryPoly.forEach(p => { xs.add(p.x); ys.add(p.y); });
+    // Also add the bounding box of the polygon
+    const bx0 = Math.min(...boundaryPoly.map(p=>p.x));
+    const by0 = Math.min(...boundaryPoly.map(p=>p.y));
+    const bx1 = Math.max(...boundaryPoly.map(p=>p.x));
+    const by1 = Math.max(...boundaryPoly.map(p=>p.y));
+    xs.add(bx0); xs.add(bx1);
+    ys.add(by0); ys.add(by1);
+  }
+
+  // All existing rects (zones snap to each other)
+  rects.forEach(r => {
+    xs.add(r.x0); xs.add(r.x1);
+    ys.add(r.y0); ys.add(r.y1);
+  });
+
+  return {
+    xs: [...xs].sort((a, b) => a - b),
+    ys: [...ys].sort((a, b) => a - b),
+  };
+}
+
+function snapVal(val, lines, threshold) {
+  let best = val, bestDist = threshold;
+  for (const l of lines) {
+    const d = Math.abs(val - l);
+    if (d < bestDist) { bestDist = d; best = l; }
+  }
+  return best;
+}
+
+// returns snapped {x, y} in IMAGE coords; raw is also IMAGE coords
+function snapPoint(rawX, rawY) {
+  const { xs, ys } = getSnapLines();
+  // Balanced snapping (1.5x threshold) to allow precision between close lines
+  const thresh = (SNAP_SCREEN_PX * 1.5) / zoomLevel;
+  return {
+    x: snapVal(rawX, xs, thresh),
+    y: snapVal(rawY, ys, thresh),
+  };
+}
+
+// convert canvas pixel pos → raw image coords
+function canvasToImg(cx, cy) {
+  return { x: cx / zoomLevel, y: cy / zoomLevel };
+}
+
+// ── boundary constraint helpers ───────────────────────────────────────────
+// Returns the effective boundary box (ONLY the drawn Plot Boundary)
+function getEffectiveBoundary() {
+  // We ONLY use the user-drawn boundary rect as the master constraint.
+  // The PKL boundary poly is the HOUSE, which we should be able to build AROUND.
+  const br = rects.find(r => r.zone === 'boundary');
+  if (br) return { x0: br.x0, y0: br.y0, x1: br.x1, y1: br.y1 };
+  return null;
+}
+
+// Clamp a rect to the effective boundary (and avoid inner content bbox)
+function clampRectToBoundary(x0, y0, x1, y1) {
+  const bnd = getEffectiveBoundary();
+  if (bnd) {
+    x0 = Math.max(x0, bnd.x0);
+    y0 = Math.max(y0, bnd.y0);
+    x1 = Math.min(x1, bnd.x1);
+    y1 = Math.min(y1, bnd.y1);
+  }
+  return { x0, y0, x1, y1 };
+}
+
+// ── overlap check ──────────────────────────────────────────────────────────
+function rectsOverlap(ax0, ay0, ax1, ay1, bx0, by0, bx1, by1) {
+  // strict overlap — touching edges are allowed
+  return ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0;
+}
+
+function wouldOverlap(ix0, iy0, ix1, iy1) {
+  for (const r of rects) {
+    if (r.zone === 'boundary') continue; // Don't check overlap with boundary
+    if (rectsOverlap(ix0, iy0, ix1, iy1, r.x0, r.y0, r.x1, r.y1)) return true;
+  }
+  return false;
+}
+
+function fitBoundaryToImage() {
+  if (!imgLoaded) return;
+  
+  // Create temp canvas to read pixels
+  const tmpC = document.createElement('canvas');
+  tmpC.width = imgW;
+  tmpC.height = imgH;
+  const tmpCtx = tmpC.getContext('2d');
+  tmpCtx.drawImage(loadedImage, 0, 0);
+  
+  const data = tmpCtx.getImageData(0, 0, imgW, imgH).data;
+  let minX = imgW, minY = imgH, maxX = 0, maxY = 0;
+  let found = false;
+  
+  for (let y = 0; y < imgH; y++) {
+    for (let x = 0; x < imgW; x++) {
+      const alpha = data[(y * imgW + x) * 4 + 3];
+      const r = data[(y * imgW + x) * 4 + 0];
+      const g = data[(y * imgW + x) * 4 + 1];
+      const b = data[(y * imgW + x) * 4 + 2];
+      
+      // Look for any pixel that isn't white-ish
+      if (alpha > 30 && (r < 250 || g < 250 || b < 250)) {
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+        found = true;
+      }
+    }
+  }
+  
+  if (found) {
+    imgContentBBox = { x0: minX, y0: minY, x1: maxX, y1: maxY };
+    // Remove existing boundary
+    rects = rects.filter(r => r.zone !== 'boundary');
+    rects.unshift({ zone: 'boundary', ...imgContentBBox });
+    drawRects();
+    updateRectsList();
+    updateCounts();
+  }
+}
+
+// ── coordinate status panel helpers ───────────────────────────────────────
+function showCoordStatus(found, base, poly) {
+  const panel = document.getElementById('coord-status-panel');
+  const header = document.getElementById('coord-status-header');
+  const icon = document.getElementById('coord-status-icon');
+  const text = document.getElementById('coord-status-text');
+  const valWrap = document.getElementById('coord-values-wrap');
+  const valEl = document.getElementById('coord-values');
+
+  panel.style.display = 'block';
+
+  if (found && poly) {
+    header.style.background = '#edfff3';
+    header.style.color = '#1a8a3a';
+    icon.textContent = '✓';
+    text.textContent = `Coordinates found for "${base}" (${poly.length} pts)`;
+    valWrap.style.display = 'block';
+    valEl.textContent = poly.map((p,i) => `[${p.x}, ${p.y}]${i < poly.length-1 ? ' →' : ''}`).join('\n');
+  } else {
+    header.style.background = '#fff5f5';
+    header.style.color = '#c0392b';
+    icon.textContent = '✗';
+    text.textContent = `No coordinates found for "${base}"`;
+    valWrap.style.display = 'none';
+    valEl.textContent = '';
+  }
+}
+
+function hideCoordStatus() {
+  document.getElementById('coord-status-panel').style.display = 'none';
+}
+
+// ── image load ─────────────────────────────────────────────────────────────
+document.getElementById('file-in').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    loadedImage = img;
+    imgW = img.width;
+    imgH = img.height;
+    imgLoaded = true;
+    document.getElementById('img-name').textContent = file.name;
+    document.getElementById('upload-area').classList.add('has-img');
+    document.getElementById('upload-area').textContent = '✓ ' + file.name;
+    document.getElementById('st-size').textContent = imgW + ' × ' + imgH + ' px';
+    document.getElementById('btn-fit-boundary').style.display = 'block';
+
+    // ── Auto-set boundary ID from image filename ──
+    const base = file.name.replace(/\.[^.]+$/, '');
+    document.getElementById('boundary-id').value = base;
+
+    rects = [];
+    boundaryPoly = null;
+    updateRectsList();
+    zoomFit();
+    URL.revokeObjectURL(url);
+
+    // ── auto-apply PKL boundary if PKL is loaded ──
+    if (pklIndex.size > 0) {
+      const poly = lookupPklPoly(base);
+      updatePklMatchRow(!!poly, base);
+      if (poly) {
+        applyPolyToBoundary(poly);
+        setPklStatus(`✓ Auto-matched boundary for "${base}" — ${poly.length} vertices`, true);
+        showCoordStatus(true, base, poly);
+      } else {
+        setPklStatus(`⚠ No PKL entry found for "${base}". Check index or boundary ID.`, false);
+        showCoordStatus(false, base, null);
+      }
+    } else {
+      // No PKL loaded yet — show neutral status
+      hideCoordStatus();
+    }
+  };
+  img.src = url;
+});
+
+// ── draw background ────────────────────────────────────────────────────────
+function drawBg() {
+  const w = bgCvs.width, h = bgCvs.height;
+  bgCtx.clearRect(0,0,w,h);
+  if (loadedImage) {
+    bgCtx.drawImage(loadedImage, 0, 0, w, h);
+  } else {
+    bgCtx.fillStyle = '#e8e8e8';
+    bgCtx.fillRect(0,0,w,h);
+    bgCtx.fillStyle = '#aaa';
+    bgCtx.font = '14px sans-serif';
+    bgCtx.textAlign = 'center';
+    bgCtx.fillText('upload a boundary PNG to begin', w/2, h/2);
+    bgCtx.textAlign = 'left';
+  }
+}
+
+// ── draw saved rects ───────────────────────────────────────────────────────
+function snapPolyCoords(pts) {
+  // Merge nearby coordinates to eliminate double/thick lines
+  // Build a tolerance-based deduplication of x and y values
+  const MERGE_THRESH = 1.5; // image pixels within this → snap together
+  function mergeAxis(vals) {
+    const sorted = [...new Set(vals)].sort((a,b)=>a-b);
+    const groups = [];
+    sorted.forEach(v => {
+      const last = groups[groups.length-1];
+      if (last && v - last[last.length-1] <= MERGE_THRESH) last.push(v);
+      else groups.push([v]);
+    });
+    const map = new Map();
+    groups.forEach(g => { const rep = Math.round(g.reduce((a,b)=>a+b,0)/g.length); g.forEach(v=>map.set(v,rep)); });
+    return map;
+  }
+  const xs = mergeAxis(pts.map(p=>p.x));
+  const ys = mergeAxis(pts.map(p=>p.y));
+  return pts.map(p=>({ x: xs.get(p.x)??p.x, y: ys.get(p.y)??p.y }));
+}
+
+function drawCleanPoly(ctx, pts, fillStyle, strokeStyle) {
+  if (!pts || pts.length < 2) return;
+  ctx.save();
+  // Crisp pixel rendering: translate by 0.5 so 1px lines fall on pixel boundaries
+  ctx.translate(0.5, 0.5);
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x * zoomLevel - 0.5, pts[0].y * zoomLevel - 0.5);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x * zoomLevel - 0.5, pts[i].y * zoomLevel - 0.5);
+  ctx.closePath();
+  if (fillStyle) { ctx.fillStyle = fillStyle; ctx.fill(); }
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = 1;
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([]);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRects() {
+  const w = drawCvs.width, h = drawCvs.height;
+  drawCtx.clearRect(0,0,w,h);
+
+  // ── draw PKL boundary polygon (if loaded) ──
+  if (boundaryPoly && boundaryPoly.length > 2) {
+    const snapped = snapPolyCoords(boundaryPoly);
+    drawCtx.save();
+    drawCtx.setLineDash([8, 4]);
+    drawCtx.strokeStyle = '#1a8a3a';
+    drawCtx.lineWidth = 1.5;
+    drawCtx.lineJoin = 'round';
+    drawCtx.beginPath();
+    drawCtx.moveTo(snapped[0].x * zoomLevel, snapped[0].y * zoomLevel);
+    for (let i = 1; i < snapped.length; i++) drawCtx.lineTo(snapped[i].x * zoomLevel, snapped[i].y * zoomLevel);
+    drawCtx.closePath();
+    drawCtx.stroke();
+    drawCtx.setLineDash([]);
+    // faint fill
+    drawCtx.fillStyle = 'rgba(26,138,58,0.06)';
+    drawCtx.fill();
+    // label
+    const cx = snapped.reduce((s,p)=>s+p.x,0)/snapped.length * zoomLevel;
+    const cy = snapped.reduce((s,p)=>s+p.y,0)/snapped.length * zoomLevel;
+    drawCtx.fillStyle = '#1a8a3a';
+    drawCtx.font = 'bold 11px sans-serif';
+    drawCtx.fillText('PKL boundary', cx - 40, cy + 4);
+    drawCtx.restore();
+  }
+
+  // ── draw zone rects ──
+  rects.forEach(r => {
+    const meta = ZONE_META[r.zone];
+
+    if (r.zone === 'boundary') {
+      // draw boundary rect cleanly using polygon path (not strokeRect which doubles edges)
+      const pts = [
+        {x:r.x0, y:r.y0},{x:r.x1, y:r.y0},
+        {x:r.x1, y:r.y1},{x:r.x0, y:r.y1}
+      ];
+      drawCtx.save();
+      drawCtx.setLineDash([10, 5]);
+      drawCtx.strokeStyle = meta.stroke;
+      drawCtx.lineWidth = 1.5;
+      drawCtx.lineJoin = 'miter';
+      drawCtx.beginPath();
+      drawCtx.moveTo(pts[0].x * zoomLevel, pts[0].y * zoomLevel);
+      pts.slice(1).forEach(p => drawCtx.lineTo(p.x * zoomLevel, p.y * zoomLevel));
+      drawCtx.closePath();
+      drawCtx.stroke();
+      drawCtx.setLineDash([]);
+      drawCtx.restore();
+    } else {
+      // zone rect — single clean stroke, no double lines
+      const sx = r.x0 * zoomLevel, sy = r.y0 * zoomLevel;
+      const sw = (r.x1 - r.x0) * zoomLevel, sh = (r.y1 - r.y0) * zoomLevel;
+      drawCtx.save();
+      drawCtx.fillStyle = meta.fill;
+      drawCtx.fillRect(sx, sy, sw, sh);
+      drawCtx.strokeStyle = meta.stroke;
+      drawCtx.lineWidth = 1;
+      drawCtx.lineJoin = 'miter';
+      // Use path instead of strokeRect to avoid sub-pixel doubling
+      drawCtx.beginPath();
+      drawCtx.rect(Math.round(sx)+0.5, Math.round(sy)+0.5, Math.round(sw)-1, Math.round(sh)-1);
+      drawCtx.stroke();
+      drawCtx.restore();
+    }
+
+    // label
+    const sx2 = r.x0 * zoomLevel, sy2 = r.y0 * zoomLevel;
+    const sw2 = (r.x1 - r.x0) * zoomLevel, sh2 = (r.y1 - r.y0) * zoomLevel;
+    drawCtx.fillStyle = meta.stroke;
+    drawCtx.font = `bold ${Math.max(10, Math.min(12, sw2/6))}px sans-serif`;
+    const lbl = meta.label.replace('_', ' ');
+    const tw = drawCtx.measureText(lbl).width;
+    if (sw2 > tw + 8 && sh2 > 14) {
+      drawCtx.fillText(lbl, sx2 + sw2/2 - tw/2, sy2 + sh2/2 + 5);
+    }
+  });
+}
+
+// ── draw live drag rect ────────────────────────────────────────────────────
+function drawDrag() {
+  const w = iCvs.width, h = iCvs.height;
+  iCtx.clearRect(0,0,w,h);
+  if (!dragging) return;
+
+  const meta = ZONE_META[activeZone];
+
+  // compute snapped rect corners in canvas pixels
+  let sx0 = Math.min(dragStart.x, dragCur.x);
+  let sy0 = Math.min(dragStart.y, dragCur.y);
+  let sx1 = Math.max(dragStart.x, dragCur.x);
+  let sy1 = Math.max(dragStart.y, dragCur.y);
+
+  // Compute clamped version for non-boundary zones
+  let clamped = false;
+  if (activeZone !== 'boundary') {
+    const cl = clampRectToBoundary(sx0, sy0, sx1, sy1);
+    if (cl.x0 !== sx0 || cl.y0 !== sy0 || cl.x1 !== sx1 || cl.y1 !== sy1) {
+      clamped = true;
+      // Draw ghost of original (out-of-bounds) in faint red
+      iCtx.save();
+      iCtx.strokeStyle = 'rgba(220,50,50,0.35)';
+      iCtx.lineWidth = 1;
+      iCtx.setLineDash([4, 3]);
+      iCtx.strokeRect(sx0*zoomLevel, sy0*zoomLevel, (sx1-sx0)*zoomLevel, (sy1-sy0)*zoomLevel);
+      iCtx.setLineDash([]);
+      iCtx.restore();
+    }
+    sx0 = cl.x0; sy0 = cl.y0; sx1 = cl.x1; sy1 = cl.y1;
+  }
+
+  const csx0 = sx0*zoomLevel, csy0 = sy0*zoomLevel;
+  const csx1 = sx1*zoomLevel, csy1 = sy1*zoomLevel;
+  const rw = csx1 - csx0, rh = csy1 - csy0;
+
+  // draw snap guide lines
+  iCtx.strokeStyle = 'rgba(255,80,80,0.4)';
+  iCtx.lineWidth = 1;
+  iCtx.setLineDash([4, 3]);
+  iCtx.beginPath();
+  iCtx.moveTo(csx0, 0); iCtx.lineTo(csx0, h);
+  iCtx.moveTo(csx1, 0); iCtx.lineTo(csx1, h);
+  iCtx.moveTo(0, csy0); iCtx.lineTo(w, csy0);
+  iCtx.moveTo(0, csy1); iCtx.lineTo(w, csy1);
+  iCtx.stroke();
+  iCtx.setLineDash([]);
+
+  // fill + border
+  iCtx.fillStyle = meta.fill;
+  iCtx.fillRect(csx0, csy0, rw, rh);
+  iCtx.strokeStyle = clamped ? '#e74c3c' : meta.stroke;
+  iCtx.lineWidth = 2;
+  iCtx.setLineDash([5, 3]);
+  iCtx.strokeRect(csx0, csy0, rw, rh);
+  iCtx.setLineDash([]);
+
+  // clamped indicator badge
+  if (clamped) {
+    iCtx.font = 'bold 10px sans-serif';
+    const badge = '✂ clamped to boundary';
+    const bw = iCtx.measureText(badge).width + 10;
+    iCtx.fillStyle = 'rgba(231,76,60,0.85)';
+    iCtx.fillRect(csx0, csy0 - 18, bw, 16);
+    iCtx.fillStyle = '#fff';
+    iCtx.fillText(badge, csx0 + 5, csy0 - 6);
+  }
+
+  // size hint badge
+  const ix0 = Math.round(sx0);
+  const iy0 = Math.round(sy0);
+  const ix1 = Math.round(sx1);
+  const iy1 = Math.round(sy1);
+  const hint = `(${ix0},${iy0}) → (${ix1},${iy1})  [${ix1-ix0}×${iy1-iy0}]`;
+  iCtx.font = '11px monospace';
+  const tw = iCtx.measureText(hint).width;
+  const tx = Math.min(csx0 + 4, w - tw - 8);
+  const ty = Math.max(csy0 - 6, 14);
+  iCtx.fillStyle = 'rgba(0,0,0,0.65)';
+  iCtx.fillRect(tx - 2, ty - 11, tw + 6, 16);
+  iCtx.fillStyle = '#fff';
+  iCtx.fillText(hint, tx + 1, ty);
+}
+
+// ── canvas mouse events ────────────────────────────────────────────────────
+function canvasPos(e) {
+  const rect = iCvs.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) * (iCvs.width / rect.width),
+    y: (e.clientY - rect.top)  * (iCvs.height / rect.height),
+  };
+}
+
+iCvs.addEventListener('mousedown', e => {
+  if (!imgLoaded) return;
+  const raw = canvasToImg(canvasPos(e).x, canvasPos(e).y);
+  const snapped = snapPoint(raw.x, raw.y);
+  
+  const target = getHandleAt(raw.x, raw.y);
+  if (target) {
+    editTarget = target;
+    dragging = true;
+    dragStart = raw; // use raw for move delta, snap in update
+    hideOverlapWarn();
+    return;
+  }
+
+  dragging  = true;
+  dragStart = snapped;
+  dragCur   = snapped;
+  editTarget = null;
+  hideOverlapWarn();
+});
+
+iCvs.addEventListener('mousemove', e => {
+  const cp = canvasPos(e);
+  const raw = canvasToImg(cp.x, cp.y);
+
+  document.getElementById('st-pos').textContent = Math.round(raw.x) + ', ' + Math.round(raw.y);
+
+  if (!dragging) {
+    hoverTarget = getHandleAt(raw.x, raw.y);
+    updateCursor(hoverTarget ? hoverTarget.h : null);
+    return;
+  }
+
+  const snapped = snapPoint(raw.x, raw.y);
+  dragCur = snapped;
+
+  if (editTarget) {
+    const r = rects[editTarget.i];
+    const h = editTarget.h;
+    
+    if (h === 'move') {
+      const dx = snapped.x - snapPoint(dragStart.x, 0).x;
+      const dy = snapped.y - snapPoint(0, dragStart.y).y;
+      // We don't snap the whole move, just the start/end points
+      // For simplicity, just update corners with snapped end
+      const w = r.x1 - r.x0, h_rect = r.y1 - r.y0;
+      r.x0 = snapped.x; r.y0 = snapped.y;
+      r.x1 = r.x0 + w; r.y1 = r.y0 + h_rect;
+    } else {
+      if (h.includes('n')) r.y0 = snapped.y;
+      if (h.includes('s')) r.y1 = snapped.y;
+      if (h.includes('w')) r.x0 = snapped.x;
+      if (h.includes('e')) r.x1 = snapped.x;
+      
+      // Keep x0 < x1
+      if (r.x0 > r.x1) [r.x0, r.x1] = [r.x1, r.x0];
+      if (r.y0 > r.y1) [r.y0, r.y1] = [r.y1, r.y0];
+    }
+    drawRects();
+    updateRectsList();
+  }
+
+  document.getElementById('st-snap').textContent = Math.round(snapped.x) + ', ' + Math.round(snapped.y);
+  drawDrag();
+});
+
+iCvs.addEventListener('mouseup', e => {
+  if (!dragging) return;
+  dragging = false;
+  iCtx.clearRect(0, 0, iCvs.width, iCvs.height);
+  document.getElementById('st-snap').textContent = '—';
+
+  if (editTarget) {
+    // Clamp edited rect to boundary
+    const r = rects[editTarget.i];
+    if (r && r.zone !== 'boundary') {
+      const clamped = clampRectToBoundary(r.x0, r.y0, r.x1, r.y1);
+      r.x0 = clamped.x0; r.y0 = clamped.y0;
+      r.x1 = clamped.x1; r.y1 = clamped.y1;
+      drawRects();
+      updateRectsList();
+    }
+    editTarget = null;
+    return;
+  }
+
+  const raw = canvasToImg(canvasPos(e).x, canvasPos(e).y);
+  const snappedEnd = snapPoint(raw.x, raw.y);
+
+  let ix0 = Math.round(Math.min(dragStart.x, snappedEnd.x));
+  let iy0 = Math.round(Math.min(dragStart.y, snappedEnd.y));
+  let ix1 = Math.round(Math.max(dragStart.x, snappedEnd.x));
+  let iy1 = Math.round(Math.max(dragStart.y, snappedEnd.y));
+
+  if (ix1 - ix0 < 3 || iy1 - iy0 < 3) return;
+
+  // Clamp to boundary before overlap check and add
+  if (activeZone !== 'boundary') {
+    const clamped = clampRectToBoundary(ix0, iy0, ix1, iy1);
+    ix0 = clamped.x0; iy0 = clamped.y0;
+    ix1 = clamped.x1; iy1 = clamped.y1;
+    if (ix1 - ix0 < 3 || iy1 - iy0 < 3) return; // collapsed after clamp
+  }
+
+  if (wouldOverlap(ix0, iy0, ix1, iy1)) {
+    showOverlapWarn();
+    return;
+  }
+
+  rects.push({ zone: activeZone, x0: ix0, y0: iy0, x1: ix1, y1: iy1 });
+  drawRects();
+  updateRectsList();
+  updateCounts();
+});
+
+iCvs.addEventListener('mouseleave', () => {
+  if (dragging) {
+    dragging = false;
+    iCtx.clearRect(0, 0, iCvs.width, iCvs.height);
+  }
+  document.getElementById('st-pos').textContent = '—';
+  document.getElementById('st-snap').textContent = '—';
+});
+
+// ── interaction helpers ──────────────────────────────────────────────────
+function getHandleAt(ix, iy) {
+  // ix, iy are IMAGE coordinates. Convert handle size to IMAGE space
+  const tol = HANDLE_SIZE_PX / zoomLevel;
+  
+  // check rects in reverse order (top-most first)
+  for (let i = rects.length - 1; i >= 0; i--) {
+    const r = rects[i];
+    // ONLY allow interacting with rects of the currently active zone type
+    if (r.zone !== activeZone) continue;
+
+    const {x0, y0, x1, y1} = r;
+    
+    // Corners
+    if (Math.abs(ix - x0) < tol && Math.abs(iy - y0) < tol) return { i, h: 'nw' };
+    if (Math.abs(ix - x1) < tol && Math.abs(iy - y0) < tol) return { i, h: 'ne' };
+    if (Math.abs(ix - x0) < tol && Math.abs(iy - y1) < tol) return { i, h: 'sw' };
+    if (Math.abs(ix - x1) < tol && Math.abs(iy - y1) < tol) return { i, h: 'se' };
+    
+    // Edges (mid-point proximity)
+    if (Math.abs(iy - y0) < tol && ix > x0 && ix < x1) return { i, h: 'n' };
+    if (Math.abs(iy - y1) < tol && ix > x0 && ix < x1) return { i, h: 's' };
+    if (Math.abs(ix - x0) < tol && iy > y0 && iy < y1) return { i, h: 'w' };
+    if (Math.abs(ix - x1) < tol && iy > y0 && iy < y1) return { i, h: 'e' };
+    
+    // Inside (for move)
+    if (ix > x0 && ix < x1 && iy > y0 && iy < y1) return { i, h: 'move' };
+  }
+  return null;
+}
+
+function updateCursor(h) {
+  if (!h) {
+    iCvs.style.cursor = "url('data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"M11 0h2v11h11v2H13v11h-2V13H0v-2h11V0z\" fill=\"black\"/></svg>') 12 12, crosshair";
+    return;
+  }
+  const map = {
+    nw: 'nwse-resize', se: 'nwse-resize',
+    ne: 'nesw-resize', sw: 'nesw-resize',
+    n: 'ns-resize', s: 'ns-resize',
+    e: 'ew-resize', w: 'ew-resize',
+    move: 'move'
+  };
+  iCvs.style.cursor = map[h] || 'crosshair';
+}
+
+// ── overlap warning ────────────────────────────────────────────────────────
+let overlapTimer = null;
+function showOverlapWarn() {
+  const el = document.getElementById('overlap-warn');
+  el.classList.add('show');
+  clearTimeout(overlapTimer);
+  overlapTimer = setTimeout(() => el.classList.remove('show'), 2500);
+}
+function hideOverlapWarn() {
+  document.getElementById('overlap-warn').classList.remove('show');
+}
+
+// ── zone selection ─────────────────────────────────────────────────────────
+function selectZone(btn) {
+  activeZone = btn.dataset.zone;
+  document.querySelectorAll('.zone-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('st-zone').textContent = activeZone.replace(/_/g,' ');
+  
+  // Auto-fit boundary if it's selected and doesn't exist
+  if (activeZone === 'boundary' && !rects.some(r => r.zone === 'boundary')) {
+    fitBoundaryToImage();
+  }
+}
+
+// ── rects list ─────────────────────────────────────────────────────────────
+function updateRectsList() {
+  const list = document.getElementById('rects-list');
+  if (rects.length === 0) {
+    list.innerHTML = '<div id="empty-msg">no zones drawn yet</div>';
+    document.getElementById('st-count').textContent = '0';
+    return;
+  }
+  list.innerHTML = rects.map((r, i) => {
+    const m = ZONE_META[r.zone];
+    return `<div class="rect-item">
+      <span class="ri-swatch" style="background:${m.fill.replace(/[\d.]+\)$/, '1)')};border:1px solid ${m.stroke}"></span>
+      <span class="ri-zone-label" style="background:${m.badge_bg};color:${m.badge_fg}">${r.zone.replace(/_/g,' ')}</span>
+      <span class="ri-coords">(${r.x0},${r.y0})→(${r.x1},${r.y1})</span>
+      <button class="ri-del" onclick="deleteRect(${i})" title="delete">×</button>
+    </div>`;
+  }).join('');
+  document.getElementById('st-count').textContent = rects.length;
+}
+
+function deleteRect(i) {
+  rects.splice(i, 1);
+  drawRects();
+  updateRectsList();
+  updateCounts();
+}
+
+function clearAll() {
+  if (rects.length > 0 && !confirm('Clear all drawn zones?')) return;
+  rects = [];
+  boundaryPoly = null;
+  drawRects();
+  updateRectsList();
+  updateCounts();
+}
+
+function updateCounts() {
+  Object.keys(ZONE_META).forEach(z => {
+    const el = document.getElementById('cnt-' + z);
+    if (el) el.textContent = rects.filter(r => r.zone === z).length;
+  });
+}
+
+function cropAllZones() {
+  if (rects.length === 0) return;
+  const house = imgContentBBox;
+  
+  rects = rects.map(r => {
+    if (r.zone === 'boundary') return r;
+    
+    let { x0, y0, x1, y1 } = r;
+
+    // 1. Clamp to plot boundary (PKL poly bbox or drawn boundary rect)
+    const clamped = clampRectToBoundary(x0, y0, x1, y1);
+    x0 = clamped.x0; y0 = clamped.y0; x1 = clamped.x1; y1 = clamped.y1;
+    
+    // 2. House / inner content wall clip — don't allow zones to enter the inner building area
+    if (house) {
+      const cx = (x0 + x1) / 2;
+      const cy = (y0 + y1) / 2;
+      if (cy < house.y0) y1 = Math.min(y1, house.y0);
+      else if (cy > house.y1) y0 = Math.max(y0, house.y1);
+      else if (cx < house.x0) x1 = Math.min(x1, house.x0);
+      else if (cx > house.x1) x0 = Math.max(x0, house.x1);
+    }
+
+    // 3. Also never exceed image canvas itself
+    x0 = Math.max(x0, 0); y0 = Math.max(y0, 0);
+    x1 = Math.min(x1, imgW); y1 = Math.min(y1, imgH);
+    
+    return { ...r, x0, y0, x1, y1 };
+  }).filter(r => r.x1 > r.x0 && r.y1 > r.y0); // Remove collapsed rects
+  
+  drawRects();
+  updateRectsList();
+  updateCounts();
+}
+
+
+
+function closeModal() {
+  document.getElementById('modal-bg').classList.remove('open');
+}
+
+function copyCode() {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = document.getElementById('code-out').innerHTML;
+  const plain = tmp.textContent;
+  navigator.clipboard.writeText(plain).then(() => {
+    const btn = document.getElementById('btn-copy');
+    btn.textContent = '✓ copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'copy to clipboard'; btn.classList.remove('copied'); }, 2000);
+  });
+}
+
+// ── sidebar resizer ──────────────────────────────────────────────────────
+const sidebar = document.getElementById('sidebar');
+const resizer = document.getElementById('sb-resizer');
+let isResizing = false;
+
+resizer.addEventListener('mousedown', e => {
+  isResizing = true;
+  resizer.classList.add('active');
+  document.body.style.cursor = 'col-resize';
+  e.preventDefault();
+});
+
+window.addEventListener('mousemove', e => {
+  if (!isResizing) return;
+  const newWidth = e.clientX;
+  if (newWidth > 200 && newWidth < 600) {
+    sidebar.style.width = newWidth + 'px';
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  if (isResizing) {
+    isResizing = false;
+    resizer.classList.remove('active');
+    document.body.style.cursor = 'default';
+  }
+});
+
+document.getElementById('modal-bg').addEventListener('click', e => {
+  if (e.target === document.getElementById('modal-bg')) closeModal();
+});
+
+// ── PKL upload & parsing ───────────────────────────────────────────────────
+// We parse the pickle using a pure-JS minimal pickle parser.
+// Supports the numeric list-of-lists format used by Graph2Plan boundaries.
+
+function setPklStatus(msg, ok) {
+  // legacy — update hidden element for compatibility; main UI uses setPklLoadStatus
+  const el = document.getElementById('pkl-status');
+  if (el) { el.textContent = msg; el.style.color = ok ? '#2e7d32' : (ok === false ? '#c0392b' : '#666'); }
+}
+
+function setPklLoadStatus(ok, title, bodyHtml) {
+  const panel = document.getElementById('pkl-load-status');
+  const header = document.getElementById('pkl-load-header');
+  const icon = document.getElementById('pkl-load-icon');
+  const text = document.getElementById('pkl-load-text');
+  const body = document.getElementById('pkl-load-body');
+  const structInfo = document.getElementById('pkl-struct-info');
+
+  panel.style.display = 'block';
+  if (ok === true)  { header.style.background='#edfff3'; header.style.color='#1a8a3a'; icon.textContent='✓'; }
+  if (ok === false) { header.style.background='#fff5f5'; header.style.color='#c0392b'; icon.textContent='✗'; }
+  if (ok === null)  { header.style.background='#fffbe6'; header.style.color='#b07200'; icon.textContent='⚠'; }
+  text.textContent = title;
+
+  if (bodyHtml) {
+    body.style.display = 'block';
+    structInfo.innerHTML = bodyHtml;
+  } else {
+    body.style.display = 'none';
+  }
+}
+
+function updatePklMatchRow(found, base) {
+  const row = document.getElementById('pkl-match-row');
+  if (!row) return;
+  if (!base) { row.style.display='none'; return; }
+  row.style.display = 'block';
+  if (found) {
+    row.style.background = '#edfff3';
+    row.style.color = '#1a8a3a';
+    row.style.border = '1px solid #b2f0c5';
+    row.innerHTML = `✓ Boundary coordinates loaded for <b>"${base}"</b>`;
+  } else {
+    row.style.background = '#fff5f5';
+    row.style.color = '#c0392b';
+    row.style.border = '1px solid #f5c6c6';
+    row.innerHTML = `✗ No entry found for <b>"${base}"</b> in PKL`;
+  }
+  document.getElementById('pkl-load-body').style.display = 'block';
+}
+
+// Describe the parsed structure for debugging
+function describePklStructure(parsed, index) {
+  const count = index.size;
+  let type = 'unknown';
+  let sample = '';
+  let keys = [];
+
+  if (Array.isArray(parsed)) {
+    type = `list [${parsed.length} items]`;
+    if (parsed.length > 0) {
+      const first = parsed[0];
+      if (Array.isArray(first)) type += ', items are arrays';
+      else if (first && typeof first === 'object') {
+        type += ', items are dicts';
+        keys = Object.keys(first).slice(0, 6);
+      }
+    }
+  } else if (parsed && typeof parsed === 'object') {
+    const k = Object.keys(parsed);
+    type = `dict {${k.length} keys}`;
+    keys = k.slice(0, 6);
+    sample = `sample keys: ${keys.map(x=>`"${x}"`).join(', ')}`;
+  }
+
+  // Show a few indexed keys
+  const idxKeys = [...index.keys()].slice(0, 8).map(k=>`"${k}"`).join(', ');
+
+  let html = `<b>Structure:</b> ${type}<br>`;
+  if (sample) html += `${sample}<br>`;
+  if (count > 0) {
+    html += `<b style="color:#1a8a3a">✓ ${count} boundary entries indexed</b><br>`;
+    html += `<span style="color:#888">Indexed as: ${idxKeys}${index.size > 8 ? ' …' : ''}</span>`;
+  } else {
+    html += `<b style="color:#c0392b">✗ 0 entries could be indexed</b><br>`;
+    if (keys.length) html += `<span style="color:#888">Top-level keys: ${keys.map(x=>`"${x}"`).join(', ')}</span>`;
+    html += `<br><span style="color:#999;font-style:italic">PKL format may differ from expected. Check console for raw data.</span>`;
+  }
+  return html;
+}
+
+// Minimal Python pickle parser for Graph2Plan's data format
+// Handles PROTO, GLOBAL, REDUCE, MARK, APPENDS, LIST, INT, LONG, FLOAT, SHORT_BININT, etc.
+function parsePklBoundaries(buffer) {
+  const data = new Uint8Array(buffer);
+  let pos = 0;
+
+  function read1() { return data[pos++]; }
+  function read(n) { const s = data.slice(pos, pos+n); pos += n; return s; }
+  function readLine() {
+    let s = '';
+    while (pos < data.length) {
+      const c = data[pos++];
+      if (c === 10) break; // \n
+      s += String.fromCharCode(c);
+    }
+    return s;
+  }
+  function readUint16LE() { const v = data[pos] | (data[pos+1]<<8); pos+=2; return v; }
+  function readUint32LE() { const v = data[pos]|(data[pos+1]<<8)|(data[pos+2]<<16)|(data[pos+3]<<24); pos+=4; return v>>>0; }
+  function readInt32LE()  { return readUint32LE() | 0; }
+  function readFloat64() {
+    const buf = new ArrayBuffer(8);
+    const u8 = new Uint8Array(buf);
+    for (let i=0;i<8;i++) u8[i] = data[pos+i];
+    pos += 8;
+    return new DataView(buf).getFloat64(0, false); // big-endian
+  }
+  function readUnicodeStr(n) {
+    const raw = read(n);
+    return new TextDecoder().decode(raw);
+  }
+
+  const stack = [];
+  const memo = {};
+  const MARK = Symbol('MARK');
+
+  function popMark() {
+    const items = [];
+    while (stack.length && stack[stack.length-1] !== MARK) items.unshift(stack.pop());
+    stack.pop(); // remove MARK
+    return items;
+  }
+
+  let moduleCache = {};
+  function callGlobal(mod, name) {
+    // We only need to handle the types that appear in Graph2Plan pkl
+    // Return a constructor-like function
+    return function(...args) {
+      return { __class__: `${mod}.${name}`, args };
+    };
+  }
+
+  let iterations = 0;
+  while (pos < data.length && iterations < 2000000) {
+    iterations++;
+    const opcode = read1();
+    switch(opcode) {
+      case 0x80: read1(); break; // PROTO
+      case 0x28: stack.push(MARK); break; // MARK (
+      case 0x2e: return stack[stack.length-1]; // STOP .
+      case 0x30: stack.pop(); break; // POP 0
+      case 0x31: { const v=stack.pop(); stack.pop(); stack.push(v); break; } // POP_MARK
+      case 0x32: stack.push(stack[stack.length-1]); break; // DUP
+      case 0x46: stack.push(false); break; // NEWFALSE (not standard)
+      case 0x4e: stack.push(null); break; // NONE N
+      case 0x49: { // INT I
+        const s = readLine();
+        stack.push(s==='01'?true:s==='00'?false:parseInt(s,10)); break;
+      }
+      case 0x4c: { // LONG L
+        const s = readLine();
+        stack.push(parseInt(s.replace(/L$/,''),10)); break;
+      }
+      case 0x46: stack.push(false); break;
+      case 0x54: case 0x55: { // STRING T / SHORT_BINSTRING U (actually STRING S and SHORT_BINUNICODE)
+        break; // skip
+      }
+      case 0x53: { // STRING S
+        const s = readLine();
+        stack.push(s.slice(1,-1)); break;
+      }
+      case 0x56: { // UNICODE V
+        stack.push(readLine()); break;
+      }
+      case 0x61: { // APPENDS a
+        const items = popMark();
+        const top = stack[stack.length-1];
+        if (Array.isArray(top)) items.forEach(v=>top.push(v));
+        break;
+      }
+      case 0x62: { // BUILD b
+        const state = stack.pop();
+        const obj = stack[stack.length-1];
+        if (obj && typeof obj === 'object' && state && typeof state === 'object') {
+          Object.assign(obj, state);
+        }
+        break;
+      }
+      case 0x63: { // GLOBAL c
+        const mod = readLine();
+        const name = readLine();
+        stack.push(callGlobal(mod, name));
+        break;
+      }
+      case 0x64: { // DICT d
+        const items = popMark();
+        const d = {};
+        for (let i=0;i<items.length;i+=2) d[items[i]]=items[i+1];
+        stack.push(d); break;
+      }
+      case 0x65: { // APPENDS (alias) - handled above
+        break;
+      }
+      case 0x67: { // GET g
+        const k = readLine();
+        stack.push(memo[k]); break;
+      }
+      case 0x68: { // BINGET h
+        const k = read1();
+        stack.push(memo[k]); break;
+      }
+      case 0x69: { // INST i - skip
+        readLine(); readLine();
+        const items = popMark();
+        stack.push({ __inst__: true, items }); break;
+      }
+      case 0x6c: { // LIST l
+        stack.push(popMark()); break;
+      }
+      case 0x6d: { // DICT (mark-based) - alias
+        break;
+      }
+      case 0x6f: { // OBJ o
+        const items = popMark();
+        const cls = items[0];
+        stack.push(typeof cls === 'function' ? cls(...items.slice(1)) : { __class__: cls, args: items.slice(1) });
+        break;
+      }
+      case 0x70: { // PUT p
+        const k = readLine();
+        memo[k] = stack[stack.length-1]; break;
+      }
+      case 0x71: { // BINPUT q
+        const k = read1();
+        memo[k] = stack[stack.length-1]; break;
+      }
+      case 0x72: { // LONG_BINPUT r
+        const k = readUint32LE();
+        memo[k] = stack[stack.length-1]; break;
+      }
+      case 0x73: { // SETITEMS s
+        const items = popMark();
+        const d = stack[stack.length-1];
+        for (let i=0;i<items.length;i+=2) d[items[i]]=items[i+1];
+        break;
+      }
+      case 0x74: { // TUPLE t
+        stack.push(popMark()); break;
+      }
+      case 0x75: { // SETITEM u
+        const v = stack.pop(), k = stack.pop();
+        const d = stack[stack.length-1];
+        if (d && typeof d === 'object') d[k] = v;
+        break;
+      }
+      case 0x76: break; // skip
+      case 0x52: { // REDUCE R
+        const args = stack.pop();
+        const fn = stack.pop();
+        stack.push(typeof fn === 'function' ? fn(...(Array.isArray(args)?args:[args])) : { __reduced__: fn, args });
+        break;
+      }
+      case 0x58: { // SHORT_BINUNICODE X
+        const n = readUint32LE();
+        stack.push(readUnicodeStr(n)); break;
+      }
+      case 0x29: { // EMPTY_TUPLE )
+        stack.push([]); break;
+      }
+      case 0x5d: { // EMPTY_LIST ]
+        stack.push([]); break;
+      }
+      case 0x7d: { // EMPTY_DICT }
+        stack.push({}); break;
+      }
+      case 0x85: { // TUPLE1
+        const v = stack.pop(); stack.push([v]); break;
+      }
+      case 0x86: { // TUPLE2
+        const b=stack.pop(),a=stack.pop(); stack.push([a,b]); break;
+      }
+      case 0x87: { // TUPLE3
+        const c=stack.pop(),b=stack.pop(),a=stack.pop(); stack.push([a,b,c]); break;
+      }
+      case 0x88: stack.push(true); break;  // NEWTRUE
+      case 0x89: stack.push(false); break; // NEWFALSE
+      case 0x8a: { // LONG1
+        const n = read1(); const raw = read(n);
+        let val = 0;
+        for (let i=n-1;i>=0;i--) val = val*256 + raw[i];
+        stack.push(val); break;
+      }
+      case 0x8b: { // LONG4
+        const n = readUint32LE(); const raw = read(n);
+        let val = 0;
+        for (let i=n-1;i>=0;i--) val = val*256 + raw[i];
+        stack.push(val); break;
+      }
+      case 0x8c: { // SHORT_BINUNICODE (protocol 4)
+        const n = read1();
+        stack.push(readUnicodeStr(n)); break;
+      }
+      case 0x8d: { // BINUNICODE8
+        // 8-byte length - just use readUint32LE for lower 4 bytes
+        const lo = readUint32LE(); readUint32LE(); // discard high
+        stack.push(readUnicodeStr(lo)); break;
+      }
+      case 0x8e: { // BINBYTES8
+        const lo = readUint32LE(); readUint32LE();
+        read(lo); stack.push(null); break;
+      }
+      case 0x8f: break; // FRAME (protocol 4)
+      case 0x90: { // BYTEARRAY8
+        const lo = readUint32LE(); readUint32LE();
+        read(lo); stack.push(null); break;
+      }
+      case 0x91: { // NEXT_BUFFER
+        stack.push(null); break;
+      }
+      case 0x92: { // READONLY_BUFFER
+        break;
+      }
+      case 0x93: { // NEWOBJ_EX
+        const kwargs = stack.pop(), args2 = stack.pop(), cls2 = stack.pop();
+        stack.push(typeof cls2 === 'function' ? cls2(...args2) : { __class__: cls2, args: args2 }); break;
+      }
+      case 0x94: { // FRAME (skip 8-byte length)
+        pos += 8; break;
+      }
+      case 0x95: { // FRAME (protocol 4, 8-byte length)
+        pos += 8; break;
+      }
+      case 0x96: { // BYTEARRAY8 alt
+        const lo = readUint32LE(); readUint32LE();
+        read(lo); stack.push(null); break;
+      }
+      // Numeric opcodes
+      case 0x4b: stack.push(read1()); break; // BININT1 K
+      case 0x4d: stack.push(readUint16LE()); break; // BININT2 M
+      case 0x4a: stack.push(readInt32LE()); break;  // BININT J
+      case 0x47: stack.push(readFloat64()); break;  // BINFLOAT G
+      case 0x46: break; // already handled
+      // Strings
+      case 0x42: { // BINBYTES B
+        const n = readUint32LE(); read(n); stack.push(null); break;
+      }
+      case 0x43: { // SHORT_BINBYTES C
+        const n = read1(); read(n); stack.push(null); break;
+      }
+      case 0x55: { // SHORT_BINSTRING U  
+        const n = read1(); const raw2 = read(n);
+        stack.push(new TextDecoder('latin1').decode(raw2)); break;
+      }
+      case 0x54: { // BINSTRING T
+        const n = readUint32LE(); const raw2 = read(n);
+        stack.push(new TextDecoder('latin1').decode(raw2)); break;
+      }
+      case 0x41: { // APPEND a (single)
+        const v = stack.pop();
+        const arr = stack[stack.length-1];
+        if (Array.isArray(arr)) arr.push(v);
+        break;
+      }
+      case 0x65: { // APPENDS (duplicate case handled above — this catches 0x65=101)
+        break;
+      }
+      // NEWOBJ
+      case 0x81: {
+        const args3 = stack.pop(), cls3 = stack.pop();
+        stack.push(typeof cls3 === 'function' ? cls3(...(Array.isArray(args3)?args3:[args3])) : {__class__:cls3,args:args3});
+        break;
+      }
+      default:
+        // unknown opcode, continue
+        break;
+    }
+  }
+  return stack[stack.length-1];
+}
+
+function extractBoundaryFromPkl(parsed, idx) {
+  // Walk the parsed structure to find the boundary at index idx
+  if (!parsed) return null;
+  let items = null;
+  if (Array.isArray(parsed)) {
+    items = parsed;
+  } else if (parsed && typeof parsed === 'object') {
+    const vals = Object.values(parsed);
+    for (const v of vals) {
+      if (Array.isArray(v)) { items = v; break; }
+    }
+  }
+  if (!items) return null;
+  const item = items[idx];
+  if (!item) return null;
+  return extractBoundaryFromItem(item);
+}
+
+function extractBoundaryFromItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  // Direct boundary key
+  for (const k of Object.keys(item)) {
+    if (k === 'boundary' || k.toLowerCase().includes('boundar')) {
+      const v = item[k];
+      if (Array.isArray(v) && v.length >= 3) return v;
+    }
+  }
+  // Walk args / nested objects one level deep
+  for (const k of Object.keys(item)) {
+    const v = item[k];
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const inner = extractBoundaryFromItem(v);
+      if (inner) return inner;
+    }
+    if (k === 'args' && Array.isArray(v)) {
+      for (const a of v) {
+        const inner = extractBoundaryFromItem(a);
+        if (inner) return inner;
+      }
+    }
+  }
+  return null;
+}
+
+function rawBoundaryToPoints(raw) {
+  if (!raw || !Array.isArray(raw) || raw.length < 3) return null;
+  if (Array.isArray(raw[0]) && raw[0].length === 2 && typeof raw[0][0] === 'number') {
+    return raw.map(p => ({ x: p[0], y: p[1] }));
+  }
+  if (typeof raw[0] === 'number') {
+    const pts = [];
+    for (let i = 0; i < raw.length - 1; i += 2) pts.push({ x: raw[i], y: raw[i+1] });
+    return pts;
+  }
+  return null;
+}
+
+// Extract an ID from a PKL item — checks common Graph2Plan field names
+function getItemId(item) {
+  if (!item || typeof item !== 'object') return null;
+  const idKeys = ['idx', 'id', 'name', 'filename', 'img_name', 'image_name', 'file_name', 'key', 'index'];
+  for (const k of idKeys) {
+    if (item[k] !== undefined && item[k] !== null) {
+      return String(item[k]).replace(/\.[^.]+$/, '').trim(); // strip extension if any
+    }
+  }
+  // Check one level inside args / state
+  for (const k of ['args', '__state__', 'state']) {
+    if (item[k] && typeof item[k] === 'object') {
+      const sub = Array.isArray(item[k]) ? item[k][0] : item[k];
+      if (sub && typeof sub === 'object') {
+        for (const ik of idKeys) {
+          if (sub[ik] !== undefined && sub[ik] !== null) {
+            return String(sub[ik]).replace(/\.[^.]+$/, '').trim();
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+// Build pklIndex: Map<id_string, [{x,y}]> from parsed PKL
+// Handles multiple common structures:
+//   1. Dict keyed by image name: {"850": [[x,y],...], "851": ...}
+//   2. Dict keyed by image name with nested data: {"850": {boundary:[[x,y]...],...}}
+//   3. List of dicts: [{idx:"850", boundary:[...]}, ...]
+//   4. List of lists: [[[x,y],...], ...]  (indexed by position)
+//   5. Dict with a top-level "data"/"items" list wrapping the above
+function buildPklIndex(parsed) {
+  const index = new Map();
+  if (!parsed) return index;
+
+  // Helper: try to extract [[x,y],...] or flat [x,y,x,y,...] as pts from a value
+  function toPoints(v) {
+    if (!v || !Array.isArray(v) || v.length < 3) return null;
+    // [[x,y], [x,y], ...]
+    if (Array.isArray(v[0]) && v[0].length === 2 && typeof v[0][0] === 'number') {
+      return v.map(p => ({ x: Math.round(p[0]), y: Math.round(p[1]) }));
+    }
+    // [x,y,x,y,...] flat
+    if (typeof v[0] === 'number' && v.length >= 6) {
+      const pts = [];
+      for (let i = 0; i + 1 < v.length; i += 2) pts.push({ x: Math.round(v[i]), y: Math.round(v[i+1]) });
+      return pts.length >= 3 ? pts : null;
+    }
+    return null;
+  }
+
+  // Helper: try to pull boundary coords out of an item (dict or list)
+  function extractBoundaryCoords(item) {
+    if (!item) return null;
+    // Direct array of coords → treat as boundary polygon directly
+    const direct = toPoints(item);
+    if (direct) return direct;
+    if (typeof item !== 'object' || Array.isArray(item)) return null;
+
+    // Look for known boundary keys
+    for (const k of ['boundary', 'Boundary', 'BOUNDARY', 'boundary_polygon', 'poly', 'polygon', 'contour', 'outline']) {
+      if (item[k] !== undefined) {
+        const pts = toPoints(item[k]);
+        if (pts) return pts;
+      }
+    }
+    // Try every key whose value looks like a polygon
+    for (const k of Object.keys(item)) {
+      const pts = toPoints(item[k]);
+      if (pts) return pts;
+    }
+    // One level deeper
+    for (const k of Object.keys(item)) {
+      const v = item[k];
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const inner = extractBoundaryCoords(v);
+        if (inner) return inner;
+      }
+    }
+    return null;
+  }
+
+  // Helper: register an item under a key
+  function register(key, pts) {
+    if (!pts || pts.length < 3) return;
+    const s = String(key).replace(/\.[^.]+$/, '').trim(); // strip extension
+    index.set(s, pts);
+    // numeric variants
+    const n = parseInt(s, 10);
+    if (!isNaN(n)) {
+      index.set(String(n), pts);
+      index.set(String(n).padStart(3,'0'), pts);
+      index.set(String(n).padStart(4,'0'), pts);
+    }
+  }
+
+  // ── Case 1 & 2: top-level dict  ─────────────────────────────────────────
+  if (!Array.isArray(parsed) && typeof parsed === 'object') {
+    const keys = Object.keys(parsed);
+
+    // Check if values are boundary-like (list of coords or dict with boundary key)
+    let handledAsDict = false;
+    for (const k of keys) {
+      const v = parsed[k];
+      const pts = extractBoundaryCoords(v);
+      if (pts) { register(k, pts); handledAsDict = true; }
+    }
+
+    if (handledAsDict && index.size > 0) return index;
+
+    // Maybe there's a wrapper key ("data", "items", "entries", "samples", etc.)
+    for (const k of keys) {
+      const v = parsed[k];
+      if (Array.isArray(v) && v.length > 0) {
+        // recurse into this array
+        const sub = buildPklIndex(v);
+        if (sub.size > 0) { sub.forEach((pts, key) => index.set(key, pts)); return index; }
+      }
+    }
+    return index;
+  }
+
+  // ── Case 3, 4: top-level list  ──────────────────────────────────────────
+  if (Array.isArray(parsed)) {
+    parsed.forEach((item, i) => {
+      // Case 4: item is itself a list of coords (boundary polygon directly)
+      const direct = toPoints(item);
+      if (direct) { index.set(String(i), direct); return; }
+
+      // Case 3: item is a dict
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const pts = extractBoundaryCoords(item);
+        if (!pts) return;
+
+        // Always index by position
+        index.set(String(i), pts);
+
+        // Try to find an ID field
+        const idKeys = ['idx','id','name','filename','img_name','image_name','file_name','key','index','img_id'];
+        for (const ik of idKeys) {
+          if (item[ik] !== undefined && item[ik] !== null) {
+            register(item[ik], pts);
+            break;
+          }
+        }
+        // Also check one level inside nested objects
+        for (const k of ['args','__state__','state','data','info']) {
+          const sub = item[k];
+          if (sub && typeof sub === 'object') {
+            const obj = Array.isArray(sub) ? sub[0] : sub;
+            if (obj && typeof obj === 'object') {
+              for (const ik of idKeys) {
+                if (obj[ik] !== undefined) { register(obj[ik], pts); break; }
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  return index;
+}
+
+// Look up a boundary poly by image basename (e.g. "850")
+function lookupPklPoly(basename) {
+  if (!basename) return null;
+  const clean = basename.trim();
+  // Try exact match first
+  if (pklIndex.has(clean)) return pklIndex.get(clean);
+  // Try numeric (strip leading zeros)
+  const num = parseInt(clean, 10);
+  if (!isNaN(num)) {
+    if (pklIndex.has(String(num))) return pklIndex.get(String(num));
+    if (pklIndex.has(String(num).padStart(3,'0'))) return pklIndex.get(String(num).padStart(3,'0'));
+    if (pklIndex.has(String(num).padStart(4,'0'))) return pklIndex.get(String(num).padStart(4,'0'));
+  }
+  return null;
+}
+
+// Apply a polygon pts array as the active boundary
+function applyPolyToBoundary(pts) {
+  const minX = Math.min(...pts.map(p=>p.x));
+  const minY = Math.min(...pts.map(p=>p.y));
+  const maxX = Math.max(...pts.map(p=>p.x));
+  const maxY = Math.max(...pts.map(p=>p.y));
+
+  imgContentBBox = { x0: minX, y0: minY, x1: maxX, y1: maxY };
+  boundaryPoly = pts;
+
+  rects = rects.filter(r => r.zone !== 'boundary');
+  rects.unshift({ zone: 'boundary', x0: minX, y0: minY, x1: maxX, y1: maxY });
+
+  drawRects();
+  updateRectsList();
+  updateCounts();
+}
+
+document.getElementById('pkl-in').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const area = document.getElementById('pkl-upload-area');
+  area.innerHTML = '⏳ loading…';
+  setPklLoadStatus(null, 'Reading file…', null);
+
+  try {
+    const isJson = file.name.toLowerCase().endsWith('.json');
+
+    if (isJson) {
+      // ── JSON path: boundaries.json = {"850": [[x,y],...], ...} ──
+      const text = await file.text();
+      const json = JSON.parse(text);
+      pklData = json;
+      pklIndex = new Map();
+
+      for (const [key, val] of Object.entries(json)) {
+        if (!Array.isArray(val) || val.length < 3) continue;
+        // val is [[x,y],...] already
+        const pts = val.map(p => ({ x: Math.round(p[0]), y: Math.round(p[1]) }));
+        const clean = String(key).replace(/\.[^.]+$/, '').trim();
+        pklIndex.set(clean, pts);
+        const n = parseInt(clean, 10);
+        if (!isNaN(n)) {
+          pklIndex.set(String(n), pts);
+          pklIndex.set(String(n).padStart(3,'0'), pts);
+          pklIndex.set(String(n).padStart(4,'0'), pts);
+          pklIndex.set(String(n).padStart(5,'0'), pts);
+        }
+      }
+
+      const cnt = Object.keys(json).length;
+      area.style.borderColor = '#4caf50'; area.style.background = '#f0fff4'; area.style.color = '#2e7d32';
+      area.innerHTML = `✓ ${file.name}<br><span style="font-size:10px;opacity:0.8">${pklIndex.size} entries indexed</span>`;
+      setPklLoadStatus(true, `${cnt} boundaries loaded from JSON`,
+        `<b>Format:</b> boundaries.json<br><b style="color:#1a8a3a">✓ ${pklIndex.size} entries indexed</b><br><span style="color:#888">Sample keys: ${[...pklIndex.keys()].slice(0,5).map(k=>`"${k}"`).join(', ')}</span>`);
+
+    } else {
+      // ── PKL path: try our JS parser ──
+      const buffer = await file.arrayBuffer();
+      const parsed = parsePklBoundaries(buffer);
+      pklData = parsed;
+      pklIndex = buildPklIndex(parsed);
+
+      const hasEntries = pklIndex.size > 0;
+      const structHtml = describePklStructure(parsed, pklIndex);
+
+      if (!hasEntries) {
+        // PKL parsed but 0 entries — show actionable guidance
+        area.style.borderColor = '#e07000'; area.style.background = '#fffbe6'; area.style.color = '#b07200';
+        area.innerHTML = `⚠ ${file.name}<br><span style="font-size:10px">0 entries — use JSON instead</span>`;
+        setPklLoadStatus(null, '0 entries — PKL uses MATLAB/scipy format', structHtml +
+          `<br><div style="margin-top:6px;padding:6px 8px;background:#fff3cd;border:1px solid #ffd57e;border-radius:5px;color:#856404;">
+            <b>This PKL is a MATLAB .mat file</b> — the JS parser can't read scipy mat_struct objects.<br>
+            <b>Fix:</b> Run <code>python convert_pkl.py</code> to convert → <code>boundaries.json</code>, then load that instead.
+          </div>`);
+      } else {
+        area.style.borderColor = '#4caf50'; area.style.background = '#f0fff4'; area.style.color = '#2e7d32';
+        area.innerHTML = `✓ ${file.name}<br><span style="font-size:10px;opacity:0.8">${pklIndex.size} entries indexed</span>`;
+        setPklLoadStatus(true, `${pklIndex.size} boundaries loaded`, structHtml);
+      }
+
+      console.log('[PKL] Parsed structure:', parsed);
+      console.log('[PKL] Index keys (first 20):', [...pklIndex.keys()].slice(0,20));
+    }
+
+    // If image already loaded → auto-apply + show match
+    if (imgLoaded) {
+      const base = document.getElementById('boundary-id').value.trim();
+      const poly = lookupPklPoly(base);
+      updatePklMatchRow(!!poly, base);
+      if (poly) {
+        applyPolyToBoundary(poly);
+        showCoordStatus(true, base, poly);
+      } else {
+        showCoordStatus(false, base, null);
+      }
+    }
+
+  } catch(err) {
+    area.style.borderColor = '#e53935'; area.style.color = '#c0392b';
+    area.innerHTML = '✗ failed to load';
+    setPklLoadStatus(false, 'Error: ' + err.message, null);
+    console.error('PKL/JSON load error:', err);
+  }
+});
+
+function index_uniqueItemCount(parsed) {
+  if (Array.isArray(parsed)) return parsed.length;
+  if (parsed && typeof parsed === 'object') {
+    for (const v of Object.values(parsed)) if (Array.isArray(v)) return v.length;
+    return Object.keys(parsed).length;
+  }
+  return 0;
+}
+
+function applyPklBoundary() {
+  // Legacy function — kept for compatibility; no longer called from UI
+}
+
+// Also expose boundary poly in code generation
+const _origGenCode = generateCode;
+// Override generateCode to output the actual poly if available
+function generateCode() {
+  const bid = document.getElementById('boundary-id').value.trim() || '850';
+  const boundary = rects.find(r => r.zone === 'boundary');
+  const grouped = {};
+  rects.forEach(r => {
+    if (r.zone === 'boundary') return;
+    let x0 = r.x0, y0 = r.y0, x1 = r.x1, y1 = r.y1;
+    const house = imgContentBBox;
+    if (boundary) {
+      x0 = Math.max(x0, boundary.x0); y0 = Math.max(y0, boundary.y0);
+      x1 = Math.min(x1, boundary.x1); y1 = Math.min(y1, boundary.y1);
+    }
+    if (house) {
+      const cx = (x0+x1)/2, cy = (y0+y1)/2;
+      if (cy < house.y0) y1 = Math.min(y1, house.y0);
+      else if (cy > house.y1) y0 = Math.max(y0, house.y1);
+      else if (cx < house.x0) x1 = Math.min(x1, house.x0);
+      else if (cx > house.x1) x0 = Math.max(x0, house.x1);
+    }
+    if (x1 <= x0 || y1 <= y0) return;
+    if (!grouped[r.zone]) grouped[r.zone] = [];
+    grouped[r.zone].push({ ...r, x0, y0, x1, y1 });
+  });
+
+  const allZones = Object.keys(ZONE_META).filter(z => z !== 'boundary');
+  const lines = [];
+  const K = s => `<span class="ck">${s}</span>`;
+  const S = s => `<span class="cs">${s}</span>`;
+  const N = s => `<span class="cn">${s}</span>`;
+  const C = s => `<span class="cc">${s}</span>`;
+
+  lines.push(C(`# ── auto-generated by Zone Editor ─────────────────────────────────────`));
+  lines.push(C(`# boundary: ${bid}.png  |  image size: ${imgW}×${imgH} px`));
+  lines.push(C(`# zones drawn: ${rects.length}  |  paste into _template_for() in template_postprocess.py`));
+  lines.push('');
+  lines.push(`${K('if')} name == ${S('"' + bid + '"')}:`);
+  lines.push(`    ${K('return')} {`);
+
+  // Boundary — use PKL polygon if available
+  if (boundaryPoly && boundaryPoly.length > 2) {
+    lines.push(`        ${S('"boundary"')}: [`);
+    boundaryPoly.forEach(p => {
+      lines.push(`            (${N(p.x)}, ${N(p.y)}),`);
+    });
+    lines.push(`        ],  ${C('# from PKL dataset')}`);
+    lines.push('');
+  } else if (boundary) {
+    lines.push(`        ${S('"boundary"')}: [`);
+    lines.push(`            (${N(boundary.x0)}, ${N(boundary.y0)}), (${N(boundary.x1)}, ${N(boundary.y0)}),`);
+    lines.push(`            (${N(boundary.x1)}, ${N(boundary.y1)}), (${N(boundary.x0)}, ${N(boundary.y1)}),`);
+    lines.push(`        ],`);
+    lines.push('');
+  } else {
+    lines.push(`        ${C('# boundary — not drawn')}`);
+    lines.push(`        ${S('"boundary"')}: [],`);
+    lines.push('');
+  }
+
+  allZones.forEach(zone => {
+    const zRects = grouped[zone] || [];
+    if (zRects.length === 0) {
+      lines.push(`        ${C('# ' + zone + ' — not drawn')}`);
+      lines.push(`        ${S('"' + zone + '"')}: [],`);
+      lines.push('');
+      return;
+    }
+    if (zRects.length === 1) {
+      const r = zRects[0];
+      lines.push(`        ${S('"' + zone + '"')}: [`);
+      lines.push(`            (${N(r.x0)}, ${N(r.y0)}), (${N(r.x1)}, ${N(r.y0)}),`);
+      lines.push(`            (${N(r.x1)}, ${N(r.y1)}), (${N(r.x0)}, ${N(r.y1)}),`);
+      lines.push(`        ],`);
+    } else {
+      lines.push(`        ${C('# ' + zone + ' — ' + zRects.length + ' rectangles')}`);
+      lines.push(`        ${S('"' + zone + '"')}: [`);
+      zRects.forEach((r, i) => {
+        lines.push(`            ${C('# rect ' + (i+1))}`);
+        lines.push(`            [(${N(r.x0)}, ${N(r.y0)}), (${N(r.x1)}, ${N(r.y0)}), (${N(r.x1)}, ${N(r.y1)}), (${N(r.x0)}, ${N(r.y1)})],`);
+      });
+      lines.push(`        ],`);
+    }
+    lines.push('');
+  });
+
+  lines.push(`    }`);
+  lines.push('');
+  lines.push(C('# ─────────────────────────────────────────────────────────────────────────'));
+
+  document.getElementById('code-out').innerHTML = lines.join('\n');
+  document.getElementById('modal-bg').classList.add('open');
+}
+
+// ── init ───────────────────────────────────────────────────────────────────
+resizeCanvases(256, 256);
+drawBg();
+</script>
+</body>
+</html>
